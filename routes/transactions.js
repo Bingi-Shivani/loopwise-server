@@ -95,7 +95,7 @@ router.put('/:id/generate-pickup-otp', verifyToken, async (req, res) => {
 
     const lender = await User.findOne({ firebaseUid: transaction.itemOwnerId })
     if (lender) {
-      await sendOTPEmail(lender.email, otp, 'pickup')
+      sendOTPEmail(lender.email, otp, 'pickup').catch(console.error)
     }
 
     res.json({ message: 'OTP sent to your email! Valid for 5 minutes.', transaction })
@@ -130,7 +130,7 @@ router.put('/:id/generate-return-otp', verifyToken, async (req, res) => {
 
     const borrower = await User.findOne({ firebaseUid: transaction.requesterId })
     if (borrower) {
-      await sendOTPEmail(borrower.email, otp, 'return')
+      sendOTPEmail(borrower.email, otp, 'return').catch(console.error)
     }
 
     res.json({ message: 'OTP sent to your email! Valid for 5 minutes.', transaction })
@@ -188,16 +188,13 @@ router.put('/:id/confirm-pickup', verifyToken, async (req, res) => {
       return res.status(400).json({ message: 'OTP has expired! Ask lender to resend.' })
     }
 
-// ✅ Check if payment is required BEFORE finalizing
     const item = await Item.findById(transaction.itemId)
     const requiresPayment =
       (item.transactionType === 'sell' && item.price > 0) ||
       (item.transactionType === 'borrow' && item.borrowPrice > 0)
 
     if (requiresPayment) {
-      // OTP is valid — but don't finalize yet, payment needed first
-      // Just mark OTP as verified so frontend can proceed to checkout
-      transaction.pickupOTP = null  // clear OTP so it can't be reused
+      transaction.pickupOTP = null
       await transaction.save()
 
       return res.json({
@@ -207,7 +204,6 @@ router.put('/:id/confirm-pickup', verifyToken, async (req, res) => {
       })
     }
 
-    // Free item (donate or free borrow) — finalize immediately
     transaction.borrowerConfirmed = true
     transaction.status = transaction.transactionType === 'borrow' ? 'borrowed' :
                          transaction.transactionType === 'sell' ? 'sold' : 'donated'
@@ -265,7 +261,7 @@ router.put('/:id/initiate-return', verifyToken, async (req, res) => {
 
     const borrower = await User.findOne({ firebaseUid: transaction.requesterId })
     if (borrower) {
-      await sendOTPEmail(borrower.email, otp, 'return')
+      sendOTPEmail(borrower.email, otp, 'return').catch(console.error)
     }
 
     res.json({ message: 'Return initiated! OTP sent to your email.', transaction })
@@ -308,9 +304,8 @@ router.put('/:id/confirm-return', verifyToken, async (req, res) => {
 
     await Item.findByIdAndUpdate(transaction.itemId, { status: 'available' })
 
-    // ✅ Run carbon agent — non-blocking so response is instant
     const item = await Item.findById(transaction.itemId)
-    runCarbonCalculationAgent(transaction, item) // non-blocking
+    runCarbonCalculationAgent(transaction, item)
 
     res.json({ message: 'Return confirmed! Transaction complete.', transaction })
 
